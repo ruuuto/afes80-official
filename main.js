@@ -203,8 +203,10 @@ const NIGHT = [['#000000', 0], ['#2a86a8', .3], ['#7a3fa0', .34], ['#c04a7c', .2
 function buildTree() {
   const P = portrait
     ? { main: [[-.05, .2, .1], [.18, .29, .02], [.4, .42, -.06], [.6, .5, .0], [.86, .66, .08]], sub: [[-.05, .66, .1], [.12, .71, .14], [.3, .8, .1]],
+        mainRoot: [[-1.5, -.45, .1], [-.95, -.18, .16], [-.5, .02, .14]], subRoot: [[-.5, .02, .14], [-.4, .3, .12], [-.24, .54, .1]],
         spots: [.16, .4, .62, .85], per: [9, 10, 9, 7], side: [[.3, .06, .02, .34, 7], [.5, .1, -.04, -.36, 7], [.72, .06, .03, .3, 6]] }
     : { main: [[-.03, .1, .06], [.12, .2, .0], [.28, .3, -.06], [.44, .43, -.02], [.6, .5, .05], [.75, .62, .02], [.87, .69, -.06]], sub: [[-.03, .6, .12], [.07, .67, .16], [.17, .77, .14], [.25, .82, .08]],
+        mainRoot: [[-1.4, -.7, .1], [-.9, -.42, .16], [-.45, -.17, .12]], subRoot: [[-.45, -.17, .12], [-.36, .16, .12], [-.2, .43, .12]],
         spots: [.17, .37, .55, .72, .88], per: [10, 12, 11, 10, 7], side: [[.27, .06, -.05, .34, 8], [.42, .08, -.07, -.38, 9], [.6, .06, -.05, .36, 8], [.74, .06, -.03, -.3, 7]] };
   const curve = (q) => { // Catmull-Rom。x は幅、y は高さ、z は S に対する割合
     const out = [], v = [q[0], ...q, q.at(-1)], m = [W, H, S];
@@ -252,11 +254,15 @@ function buildTree() {
       const out = add(ray.map((x) => x * Math.cos(c)), n, Math.sin(c)), face = cross(out, across);
       const tint = (hue + Math.floor(range(-1.5, 2.5)) + TINTS.length) % TINTS.length + (rnd() < .5 ? TINTS.length : 0);
       return { base: p, out, side: add(across.map((x) => x * Math.cos(roll)), face, Math.sin(roll)), size: size * range(.86, 1.1),
-        art: rnd() < .035 ? sprites.accent : sprites[tint], t0: rnd() < .4 ? .03 + rnd() * .85 : 9, ...flight() }; // 散るのは4割
+        art: rnd() < .035 ? sprites.accent : sprites[tint], t0: rnd() < .22 ? .03 + rnd() * .85 : 9, ...flight() }; // 散るのは2割ほど
     });
     return { p, n, u, v, root, size, petals };
   };
-  const w = S * (portrait ? .032 : .031), main = limb(curve(P.main), w, w * .22), sub = limb(curve(P.sub), w * .62, w * .2);
+  const w = S * (portrait ? .032 : .031), grown = (root, pts, w0, w1) => { // 見える部分の太さを変えずに、根元側へ太くしながら伸ばす
+    const all = curve([...root, ...pts]), k = root.length * 8, n = all.length - 1;
+    limb(all, w0 + (w0 - w1) * k / (n - k), w1); return all.slice(k);
+  };
+  const main = grown(P.mainRoot, P.main, w, w * .22), sub = grown(P.subRoot, P.sub, w * .62, w * .2);
   P.spots.forEach((t, i) => cluster(main, t, P.per[i]));
   for (const [t, dx, dy, dz, n] of P.side) { // 手前と奥へ伸びる枝。回り込んだときに厚みが見える
     const o = at(main, t), b = [o[0] / W, o[1] / H, o[2] / S];
@@ -369,7 +375,10 @@ function drawFlower(f, p, glow) {
 }
 
 function drawWood(o) {
-  const a = project(o.a), b = project(o.b); if (Math.min(a[3], b[3]) < D * .16) return;
+  const near = D * .05, depth = (q) => dot(add(q, eye.pos, -1), eye.dir), za = depth(o.a), zb = depth(o.b);
+  if (Math.max(za, zb) <= near) return;
+  const cutAt = (q, other, z, z2) => project(z >= near ? q : mix3(q, other, (near - z) / (z2 - z)));
+  const a = cutAt(o.a, o.b, za, zb), b = cutAt(o.b, o.a, zb, za);
   flat();
   let nx = -(b[1] - a[1]), ny = b[0] - a[0]; const d = Math.hypot(nx, ny) || 1; nx /= d; ny /= d;
   // 画面上で、世界の下にあたる側を明るい面にする。見上げるほど明るい面が広い
@@ -467,7 +476,7 @@ function draw(p, time) {
   drawNight(p);
 
   // 奥から順に描く
-  const list = [], put = (q, run) => { const z = dot(add(q, eye.pos, -1), eye.dir); if (z > D * .16) list.push([z, run]); };
+  const list = [], put = (q, run) => { const z = dot(add(q, eye.pos, -1), eye.dir); if (z > 0) list.push([z, run]); };
   const glow = p * .35;
   for (const o of wood) put(o.mid, () => drawWood(o));
   for (const b of buds) put(b.p, () => { flat(); ctx.lineCap = 'round'; stem(b.root, b.p); drawPetal({ size: L * .66, art: sprites.bud }, b.p, b.dir, unit(cross(b.dir, eye.dir)), .8); });
